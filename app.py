@@ -5,7 +5,8 @@ import re
 import threading
 import urllib.parse
 import urllib.request
-from flask import Flask, jsonify, render_template_string
+from xml.sax.saxutils import escape
+from flask import Flask, Response, jsonify, render_template_string
 
 app = Flask(__name__)
 
@@ -113,6 +114,13 @@ HTML_TEMPLATE = """
     }
     button:active { background: #330000; }
     #status { margin-top: 16px; font-size: 0.78rem; color: #991a1a; }
+    .rss-link {
+      display: inline-block;
+      margin-top: 14px;
+      font-size: 0.8rem;
+      color: #ff5555;
+      text-decoration: underline;
+    }
   </style>
 </head>
 <body>
@@ -128,6 +136,7 @@ HTML_TEMPLATE = """
       <button onclick="shuffleAndPlay()">🔀 Shuffle</button>
     </div>
     <div id="status">Connecting...</div>
+    <a class="rss-link" href="/rss">RSS Feed URL (for Podcast Addict)</a>
   </div>
 
   <script>
@@ -208,9 +217,23 @@ def api_playlist():
         return jsonify({"status": STATUS, "tracks": PLAYLIST})
 
 
-# Kick off background scan immediately when Gunicorn imports app
-threading.Thread(target=load_playlist, daemon=True).start()
+@app.route("/rss")
+def rss_feed():
+    with LOCK:
+        items_xml = []
+        for t in PLAYLIST[:500]:  # cap at 500 for fast loading in Podcast Addict
+            title = escape(t["title"])
+            url = escape(t["url"])
+            date_str = escape(t["date"])
+            items_xml.append(f"""
+        <item>
+          <title>{title} ({date_str})</title>
+          <guid isPermaLink="false">{url}</guid>
+          <enclosure url="{url}" type="audio/mpeg" />
+          <description>The Phil Hendrie Show - Air date: {date_str}</description>
+        </item>""")
 
-if __name__ == "__main__":
-    port = int(os.environ.get("PORT", 8080))
-    app.run(host="0.0.0.0", port=port)
+    xml = f"""<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+  <channel>
+    <title>Phil Hendrie Show (1990s - Sep 10, 2
